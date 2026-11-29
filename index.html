@@ -1,0 +1,947 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistem Absensi Lembur Karyawan</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Font Awesome untuk Ikon -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Pengaturan khusus untuk mode cetak (Print) */
+        @media print {
+            body {
+                background-color: white !important;
+                color: black !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+            .print-only {
+                display: block !important;
+            }
+            .print-container {
+                width: 100% !important;
+                max-width: 100% !important;
+                box-shadow: none !important;
+                border: none !important;
+                padding: 0 !important;
+                margin: 0 !important;
+            }
+            table {
+                width: 100% !important;
+                border-collapse: collapse !important;
+            }
+            th, td {
+                border: 1px solid #cbd5e1 !important;
+                padding: 8px !important;
+            }
+        }
+
+        /* Mencegah scroll halaman saat menggambar di canvas pada perangkat layar sentuh */
+        #signatureCanvas {
+            touch-action: none;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans antialiased min-h-screen flex flex-col">
+
+    <!-- Navbar / Header -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm no-print">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="bg-indigo-600 text-white p-2 rounded-xl shadow-sm">
+                    <i class="fa-solid fa-clock-rotate-left text-lg"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg sm:text-xl font-bold text-slate-900 leading-tight">E-Lembur Karyawan</h1>
+                    <p class="text-xs text-slate-500 hidden sm:block">Sistem Pencatatan & Validasi Lembur Digital</p>
+                </div>
+            </div>
+
+            <!-- Tanggal & Jam Real-Time Otomatis -->
+            <div class="flex items-center gap-3 bg-indigo-50 border border-indigo-100 px-3.5 py-2 rounded-xl">
+                <i class="fa-regular fa-calendar-check text-indigo-600"></i>
+                <div class="text-right">
+                    <div id="liveDate" class="text-xs sm:text-sm font-semibold text-indigo-950">Memuat tanggal...</div>
+                    <div id="liveClock" class="text-[11px] font-medium text-indigo-600 tabular-nums">00:00:00 WIB</div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Header Khusus Saat Dicetak -->
+    <div class="hidden print-only text-center mb-6 border-b-2 border-slate-800 pb-4">
+        <h1 class="text-2xl font-bold uppercase tracking-wider">Laporan Rekapitulasi Absensi Lembur Karyawan</h1>
+        <p class="text-sm text-slate-600 mt-1" id="printDateInfo">Dicetak pada: -</p>
+    </div>
+
+    <!-- Container Notifikasi Toast -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0 no-print"></div>
+
+    <!-- Modal Konfirmasi Hapus (Pengganti confirm() bawaan browser) -->
+    <div id="confirmModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4 no-print">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-100 transform transition-all">
+            <div class="flex items-center gap-3 text-rose-600 mb-3">
+                <div class="bg-rose-100 p-2.5 rounded-full">
+                    <i class="fa-solid fa-triangle-exclamation text-lg"></i>
+                </div>
+                <h3 class="text-lg font-bold text-slate-900" id="modalTitle">Konfirmasi Hapus</h3>
+            </div>
+            <p class="text-sm text-slate-600 mb-6" id="modalMessage">Apakah Anda yakin ingin menghapus data absensi lembur ini? Tindakan ini tidak dapat dibatalkan.</p>
+            <div class="flex justify-end gap-3">
+                <button type="button" id="modalCancelBtn" class="px-4 py-2.5 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors">
+                    Batal
+                </button>
+                <button type="button" id="modalConfirmBtn" class="px-4 py-2.5 text-sm font-medium text-white bg-rose-600 hover:bg-rose-700 rounded-xl shadow-sm transition-colors">
+                    Ya, Hapus Data
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Content -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+            
+            <!-- Kolom Kiri: Form Absensi Lembur (5 kolom pada layar besar) -->
+            <section class="lg:col-span-5 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-6 no-print">
+                <div class="border-b border-slate-100 pb-4 mb-5">
+                    <h2 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+                        <i class="fa-solid fa-pen-to-square text-indigo-600"></i>
+                        Form Pengisian Lembur
+                    </h2>
+                    <p class="text-xs text-slate-500 mt-1">Lengkapi data di bawah ini dengan benar sebelum menyimpan.</p>
+                </div>
+
+                <form id="overtimeForm" novalidate class="space-y-4">
+                    <!-- Informasi Tanggal Otomatis (Read-only display) -->
+                    <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 flex items-center justify-between">
+                        <div>
+                            <span class="text-xs font-medium text-slate-500 block">Tanggal Lembur (Otomatis)</span>
+                            <span id="formAutoDate" class="text-sm font-bold text-slate-800">Memuat...</span>
+                        </div>
+                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-emerald-100 text-emerald-800">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                            Terkunci Otomatis
+                        </span>
+                    </div>
+
+                    <!-- No ID Karyawan -->
+                    <div>
+                        <label for="employeeId" class="block text-sm font-semibold text-slate-700 mb-1.5">
+                            No. ID Karyawan <span class="text-rose-500">*</span>
+                        </label>
+                        <div class="relative">
+                            <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                                <i class="fa-solid fa-id-badge"></i>
+                            </div>
+                            <input type="text" id="employeeId" name="employeeId" required
+                                placeholder="Contoh: EMP-202601"
+                                class="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all">
+                        </div>
+                        <p id="err-employeeId" class="text-xs text-rose-600 mt-1 hidden">No. ID Karyawan wajib diisi.</p>
+                    </div>
+
+                    <!-- Nama Lengkap Karyawan -->
+                    <div>
+                        <label for="employeeName" class="block text-sm font-semibold text-slate-700 mb-1.5">
+                            Nama Lengkap Karyawan <span class="text-rose-500">*</span>
+                        </label>
+                        <div class="relative">
+                            <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                                <i class="fa-solid fa-user"></i>
+                            </div>
+                            <input type="text" id="employeeName" name="employeeName" required
+                                placeholder="Masukkan nama lengkap sesuai ID"
+                                class="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all">
+                        </div>
+                        <p id="err-employeeName" class="text-xs text-rose-600 mt-1 hidden">Nama lengkap wajib diisi.</p>
+                    </div>
+
+                    <!-- Jam Mulai & Jam Selesai -->
+                    <div class="grid grid-cols-2 gap-3.5">
+                        <div>
+                            <label for="startTime" class="block text-sm font-semibold text-slate-700 mb-1.5">
+                                Jam Mulai <span class="text-rose-500">*</span>
+                            </label>
+                            <div class="relative">
+                                <input type="time" id="startTime" name="startTime" required
+                                    class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all">
+                            </div>
+                            <p id="err-startTime" class="text-xs text-rose-600 mt-1 hidden">Pilih jam mulai.</p>
+                        </div>
+
+                        <div>
+                            <label for="endTime" class="block text-sm font-semibold text-slate-700 mb-1.5">
+                                Jam Selesai <span class="text-rose-500">*</span>
+                            </label>
+                            <div class="relative">
+                                <input type="time" id="endTime" name="endTime" required
+                                    class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all">
+                            </div>
+                            <p id="err-endTime" class="text-xs text-rose-600 mt-1 hidden">Pilih jam selesai.</p>
+                        </div>
+                    </div>
+
+                    <!-- Preview Otomatis Total Durasi Lembur -->
+                    <div class="bg-indigo-50/70 border border-indigo-100 rounded-xl p-3.5 flex items-center justify-between">
+                        <div class="flex items-center gap-2.5">
+                            <div class="bg-indigo-100 text-indigo-600 p-2 rounded-lg">
+                                <i class="fa-solid fa-hourglass-half"></i>
+                            </div>
+                            <div>
+                                <span class="text-xs font-medium text-slate-600 block">Estimasi Total Durasi</span>
+                                <span id="durationDisplay" class="text-sm font-bold text-indigo-700">0 Jam 0 Menit</span>
+                            </div>
+                        </div>
+                        <span id="overnightBadge" class="hidden text-[11px] font-medium bg-amber-100 text-amber-800 px-2 py-0.5 rounded-md">
+                            Lintas Hari (+1 Hari)
+                        </span>
+                    </div>
+
+                    <!-- Kotak Tanda Tangan (HTML5 Canvas) -->
+                    <div>
+                        <div class="flex items-center justify-between mb-1.5">
+                            <label class="block text-sm font-semibold text-slate-700">
+                                Tanda Tangan Karyawan <span class="text-rose-500">*</span>
+                            </label>
+                            <button type="button" id="clearSignatureBtn"
+                                class="text-xs font-medium text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1">
+                                <i class="fa-solid fa-eraser"></i>
+                                Hapus / Ulangi Tanda Tangan
+                            </button>
+                        </div>
+                        
+                        <div id="canvasWrapper" class="relative w-full h-40 bg-slate-50 border-2 border-dashed border-slate-300 rounded-xl overflow-hidden hover:border-indigo-400 transition-colors">
+                            <canvas id="signatureCanvas" class="w-full h-full cursor-crosshair block"></canvas>
+                            <div id="signaturePlaceholder" class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-slate-400 select-none">
+                                <i class="fa-solid fa-signature text-2xl mb-1 opacity-50"></i>
+                                <span class="text-xs">Goreskan tanda tangan Anda di area ini</span>
+                            </div>
+                        </div>
+                        <p id="err-signature" class="text-xs text-rose-600 mt-1 hidden">Tanda tangan wajib diisi sebelum menyimpan absensi.</p>
+                    </div>
+
+                    <!-- Tombol Submit -->
+                    <div class="pt-2">
+                        <button type="submit"
+                            class="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white font-semibold text-sm rounded-xl shadow-sm hover:shadow transition-all flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-paper-plane"></i>
+                            Simpan Absensi Lembur
+                        </button>
+                    </div>
+                </form>
+            </section>
+
+            <!-- Kolom Kanan: Riwayat / Daftar Absensi Lembur (7 kolom pada layar besar) -->
+            <section class="lg:col-span-7 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-6 print-container">
+                <!-- Header Riwayat & Kontrol -->
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4 mb-5 no-print">
+                    <div>
+                        <h2 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+                            <i class="fa-solid fa-clipboard-list text-indigo-600"></i>
+                            Daftar Absensi Lembur
+                            <span id="totalRecordsBadge" class="ml-1 bg-indigo-100 text-indigo-700 text-xs font-bold px-2.5 py-0.5 rounded-full">0</span>
+                        </h2>
+                        <p class="text-xs text-slate-500 mt-1">Data tersimpan otomatis di perangkat ini.</p>
+                    </div>
+
+                    <!-- Tombol Aksi: Export CSV & Print -->
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" id="exportCsvBtn"
+                            class="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5">
+                            <i class="fa-solid fa-file-csv text-sm"></i>
+                            Export CSV
+                        </button>
+                        <button type="button" id="printReportBtn"
+                            class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5">
+                            <i class="fa-solid fa-print text-sm"></i>
+                            Cetak Laporan
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Bar Pencarian & Ringkasan -->
+                <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 mb-4 no-print">
+                    <div class="relative flex-grow">
+                        <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                            <i class="fa-solid fa-magnifying-glass text-xs"></i>
+                        </div>
+                        <input type="text" id="searchInput"
+                            placeholder="Cari berdasarkan Nama atau No. ID Karyawan..."
+                            class="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all">
+                    </div>
+
+                    <button type="button" id="clearAllBtn"
+                        class="px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50 rounded-xl transition-colors hidden sm:inline-flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-trash-can"></i>
+                        Bersihkan Semua
+                    </button>
+                </div>
+
+                <!-- Tabel Data Absensi -->
+                <div class="overflow-x-auto rounded-xl border border-slate-200">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                <th class="py-3 px-3.5">Tanggal & ID</th>
+                                <th class="py-3 px-3.5">Nama Lengkap</th>
+                                <th class="py-3 px-3.5">Waktu & Durasi</th>
+                                <th class="py-3 px-3.5 text-center">Tanda Tangan</th>
+                                <th class="py-3 px-3.5 text-center no-print">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody id="attendanceTableBody" class="divide-y divide-slate-100 text-sm">
+                            <!-- Baris data akan dirender melalui JavaScript -->
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Empty State (Ditampilkan jika belum ada data) -->
+                <div id="emptyState" class="py-12 text-center hidden">
+                    <div class="bg-slate-100 w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-3 text-slate-400">
+                        <i class="fa-regular fa-folder-open text-2xl"></i>
+                    </div>
+                    <h3 class="text-sm font-bold text-slate-800">Belum Ada Data Absensi Lembur</h3>
+                    <p class="text-xs text-slate-500 mt-1 max-w-xs mx-auto">Silakan isi formulir di samping dan bubuhkan tanda tangan untuk mencatat absensi lembur pertama.</p>
+                </div>
+            </section>
+
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-white border-t border-slate-200 py-4 mt-8 no-print">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-2">
+            <p>&copy; <span id="footerYear">2026</span> Sistem Absensi Lembur Karyawan. Seluruh hak cipta dilindungi.</p>
+            <p>Waktu otomatis tersinkronisasi dengan sistem perangkat Anda.</p>
+        </div>
+    </footer>
+
+    <!-- Logika JavaScript Aplikasi -->
+    <script>
+        /**
+         * Aplikasi Web Absensi Lembur Karyawan
+         * Mencakup: Tanggal Real-time Indonesia, Perhitungan Durasi Otomatis,
+         * HTML5 Canvas Signature Pad (Touch & Mouse), LocalStorage Persistence,
+         * Filter Pencarian, Export CSV, dan Print Laporan.
+         */
+        document.addEventListener('DOMContentLoaded', () => {
+            // ==========================================
+            // 1. KONFIGURASI & VARIABEL STATE
+            // ==========================================
+            const STORAGE_KEY = 'absensi_lembur_karyawan_v1';
+            let attendanceRecords = [];
+            let currentFormattedDate = '';
+            let deleteTargetId = null; // Menyimpan ID baris yang akan dihapus, atau 'ALL'
+
+            // Elemen DOM
+            const liveDateEl = document.getElementById('liveDate');
+            const liveClockEl = document.getElementById('liveClock');
+            const formAutoDateEl = document.getElementById('formAutoDate');
+            const printDateInfoEl = document.getElementById('printDateInfo');
+            const footerYearEl = document.getElementById('footerYear');
+
+            const form = document.getElementById('overtimeForm');
+            const employeeIdInput = document.getElementById('employeeId');
+            const employeeNameInput = document.getElementById('employeeName');
+            const startTimeInput = document.getElementById('startTime');
+            const endTimeInput = document.getElementById('endTime');
+            const durationDisplayEl = document.getElementById('durationDisplay');
+            const overnightBadgeEl = document.getElementById('overnightBadge');
+
+            const tableBody = document.getElementById('attendanceTableBody');
+            const emptyState = document.getElementById('emptyState');
+            const totalRecordsBadge = document.getElementById('totalRecordsBadge');
+            const searchInput = document.getElementById('searchInput');
+            const clearAllBtn = document.getElementById('clearAllBtn');
+            const exportCsvBtn = document.getElementById('exportCsvBtn');
+            const printReportBtn = document.getElementById('printReportBtn');
+
+            // Modal Konfirmasi
+            const confirmModal = document.getElementById('confirmModal');
+            const modalTitle = document.getElementById('modalTitle');
+            const modalMessage = document.getElementById('modalMessage');
+            const modalCancelBtn = document.getElementById('modalCancelBtn');
+            const modalConfirmBtn = document.getElementById('modalConfirmBtn');
+
+            // ==========================================
+            // 2. TANGGAL & JAM REAL-TIME OTOMATIS
+            // ==========================================
+            const namaHari = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+            const namaBulan = [
+                'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+                'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+            ];
+
+            function updateRealTimeDate() {
+                const now = new Date();
+                const hari = namaHari[now.getDay()];
+                const tanggal = now.getDate();
+                const bulan = namaBulan[now.getMonth()];
+                const tahun = now.getFullYear();
+
+                // Format Indonesia: Minggu, 29 November 2026
+                currentFormattedDate = `${hari}, ${tanggal} ${bulan} ${tahun}`;
+
+                // Format Jam: HH:MM:SS
+                const jam = String(now.getHours()).padStart(2, '0');
+                const menit = String(now.getMinutes()).padStart(2, '0');
+                const detik = String(now.getSeconds()).padStart(2, '0');
+                const currentClock = `${jam}:${menit}:${detik}`;
+
+                liveDateEl.textContent = currentFormattedDate;
+                liveClockEl.textContent = `${currentClock} WIB`;
+                formAutoDateEl.textContent = currentFormattedDate;
+                footerYearEl.textContent = tahun;
+                printDateInfoEl.textContent = `Dicetak pada: ${currentFormattedDate} pukul ${jam}:${menit}`;
+            }
+
+            // Jalankan segera dan perbarui setiap detik
+            updateRealTimeDate();
+            setInterval(updateRealTimeDate, 1000);
+
+            // ==========================================
+            // 3. PERHITUNGAN DURASI LEMBUR OTOMATIS
+            // ==========================================
+            function calculateOvertimeDuration(startStr, endStr) {
+                if (!startStr || !endStr) {
+                    return { hours: 0, minutes: 0, totalMinutes: 0, isOvernight: false, text: '0 Jam 0 Menit' };
+                }
+
+                const [startH, startM] = startStr.split(':').map(Number);
+                const [endH, endM] = endStr.split(':').map(Number);
+
+                const startTotalMins = startH * 60 + startM;
+                let endTotalMins = endH * 60 + endM;
+                let isOvernight = false;
+
+                // Jika jam selesai lebih kecil dari jam mulai, diasumsikan melewati tengah malam (+24 jam)
+                if (endTotalMins < startTotalMins) {
+                    endTotalMins += 24 * 60;
+                    isOvernight = true;
+                }
+
+                const diffMins = endTotalMins - startTotalMins;
+                const hours = Math.floor(diffMins / 60);
+                const minutes = diffMins % 60;
+
+                return {
+                    hours,
+                    minutes,
+                    totalMinutes: diffMins,
+                    isOvernight,
+                    text: `${hours} Jam ${minutes} Menit`
+                };
+            }
+
+            function handleTimeChange() {
+                const startVal = startTimeInput.value;
+                const endVal = endTimeInput.value;
+                const result = calculateOvertimeDuration(startVal, endVal);
+
+                durationDisplayEl.textContent = result.text;
+                if (result.isOvernight && startVal && endVal) {
+                    overnightBadgeEl.classList.remove('hidden');
+                } else {
+                    overnightBadgeEl.classList.add('hidden');
+                }
+            }
+
+            startTimeInput.addEventListener('input', handleTimeChange);
+            endTimeInput.addEventListener('input', handleTimeChange);
+
+            // ==========================================
+            // 4. HTML5 CANVAS SIGNATURE PAD (MOUSE & TOUCH)
+            // ==========================================
+            const canvas = document.getElementById('signatureCanvas');
+            const canvasWrapper = document.getElementById('canvasWrapper');
+            const signaturePlaceholder = document.getElementById('signaturePlaceholder');
+            const clearSignatureBtn = document.getElementById('clearSignatureBtn');
+            const ctx = canvas.getContext('2d');
+
+            let isDrawing = false;
+            let hasSignature = false;
+            let lastX = 0;
+            let lastY = 0;
+
+            // Menyesuaikan resolusi internal canvas dengan ukuran tampilan layar (Retina / HiDPI ready)
+            function resizeCanvas() {
+                // Simpan gambar sementara jika sudah ada goresan saat layar di-resize
+                const tempData = hasSignature ? canvas.toDataURL() : null;
+
+                const rect = canvasWrapper.getBoundingClientRect();
+                const dpr = window.devicePixelRatio || 1;
+
+                canvas.width = rect.width * dpr;
+                canvas.height = rect.height * dpr;
+
+                ctx.scale(dpr, dpr);
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.lineWidth = 2.5;
+                ctx.strokeStyle = '#0f172a'; // Slate-900
+
+                if (tempData) {
+                    const img = new Image();
+                    img.onload = () => {
+                        ctx.drawImage(img, 0, 0, rect.width, rect.height);
+                    };
+                    img.src = tempData;
+                }
+            }
+
+            // Inisialisasi ukuran canvas saat halaman dimuat
+            resizeCanvas();
+            window.addEventListener('resize', resizeCanvas);
+
+            function getCoordinates(e) {
+                const rect = canvas.getBoundingClientRect();
+                if (e.touches && e.touches.length > 0) {
+                    return {
+                        x: e.touches[0].clientX - rect.left,
+                        y: e.touches[0].clientY - rect.top
+                    };
+                }
+                return {
+                    x: e.clientX - rect.left,
+                    y: e.clientY - rect.top
+                };
+            }
+
+            function startDrawing(e) {
+                isDrawing = true;
+                const coords = getCoordinates(e);
+                lastX = coords.x;
+                lastY = coords.y;
+
+                // Gambar titik awal jika pengguna hanya mengetuk (tap)
+                ctx.beginPath();
+                ctx.moveTo(lastX, lastY);
+                ctx.lineTo(lastX + 0.1, lastY + 0.1);
+                ctx.stroke();
+
+                markCanvasAsSigned();
+            }
+
+            function draw(e) {
+                if (!isDrawing) return;
+                if (e.cancelable) e.preventDefault(); // Mencegah scroll layar saat menggambar di HP
+
+                const coords = getCoordinates(e);
+                ctx.beginPath();
+                ctx.moveTo(lastX, lastY);
+                ctx.lineTo(coords.x, coords.y);
+                ctx.stroke();
+
+                lastX = coords.x;
+                lastY = coords.y;
+                markCanvasAsSigned();
+            }
+
+            function stopDrawing() {
+                isDrawing = false;
+            }
+
+            function markCanvasAsSigned() {
+                if (!hasSignature) {
+                    hasSignature = true;
+                    signaturePlaceholder.classList.add('hidden');
+                    document.getElementById('err-signature').classList.add('hidden');
+                    canvasWrapper.classList.remove('border-rose-400', 'bg-rose-50/30');
+                    canvasWrapper.classList.add('border-indigo-300', 'bg-white');
+                }
+            }
+
+            function clearSignature() {
+                const rect = canvasWrapper.getBoundingClientRect();
+                ctx.clearRect(0, 0, rect.width, rect.height);
+                hasSignature = false;
+                signaturePlaceholder.classList.remove('hidden');
+                canvasWrapper.classList.remove('border-indigo-300', 'bg-white');
+                canvasWrapper.classList.add('border-slate-300', 'bg-slate-50');
+            }
+
+            // Event Listener Mouse
+            canvas.addEventListener('mousedown', startDrawing);
+            canvas.addEventListener('mousemove', draw);
+            window.addEventListener('mouseup', stopDrawing);
+
+            // Event Listener Layar Sentuh (Touchscreen)
+            canvas.addEventListener('touchstart', startDrawing, { passive: false });
+            canvas.addEventListener('touchmove', draw, { passive: false });
+            window.addEventListener('touchend', stopDrawing);
+
+            // Tombol Hapus Tanda Tangan
+            clearSignatureBtn.addEventListener('click', clearSignature);
+
+            // ==========================================
+            // 5. NOTIFIKASI TOAST & MODAL KONFIRMASI
+            // ==========================================
+            function showToast(message, type = 'success') {
+                const toastContainer = document.getElementById('toastContainer');
+                const toast = document.createElement('div');
+
+                const isSuccess = type === 'success';
+                const bgColor = isSuccess ? 'bg-slate-900 text-white' : 'bg-rose-600 text-white';
+                const icon = isSuccess ? 'fa-circle-check text-emerald-400' : 'fa-circle-exclamation text-white';
+
+                toast.className = `${bgColor} px-4 py-3 rounded-xl shadow-lg flex items-center gap-3 text-sm font-medium pointer-events-auto transform transition-all duration-300 translate-y-4 opacity-0`;
+                toast.innerHTML = `
+                    <i class="fa-solid ${icon} text-base"></i>
+                    <span class="flex-grow">${message}</span>
+                `;
+
+                toastContainer.appendChild(toast);
+
+                // Animasi masuk
+                requestAnimationFrame(() => {
+                    toast.classList.remove('translate-y-4', 'opacity-0');
+                });
+
+                // Hapus otomatis setelah 3.5 detik
+                setTimeout(() => {
+                    toast.classList.add('translate-y-2', 'opacity-0');
+                    setTimeout(() => toast.remove(), 300);
+                }, 3500);
+            }
+
+            function openDeleteModal(id, title, message) {
+                deleteTargetId = id;
+                modalTitle.textContent = title;
+                modalMessage.textContent = message;
+                confirmModal.classList.remove('hidden');
+                confirmModal.classList.add('flex');
+            }
+
+            function closeDeleteModal() {
+                deleteTargetId = null;
+                confirmModal.classList.add('hidden');
+                confirmModal.classList.remove('flex');
+            }
+
+            modalCancelBtn.addEventListener('click', closeDeleteModal);
+            confirmModal.addEventListener('click', (e) => {
+                if (e.target === confirmModal) closeDeleteModal();
+            });
+
+            modalConfirmBtn.addEventListener('click', () => {
+                if (deleteTargetId === 'ALL') {
+                    attendanceRecords = [];
+                    saveToLocalStorage();
+                    renderTable();
+                    showToast('Seluruh data riwayat lembur telah dihapus.', 'success');
+                } else if (deleteTargetId !== null) {
+                    attendanceRecords = attendanceRecords.filter(item => item.id !== deleteTargetId);
+                    saveToLocalStorage();
+                    renderTable();
+                    showToast('Data absensi lembur berhasil dihapus.', 'success');
+                }
+                closeDeleteModal();
+            });
+
+            // ==========================================
+            // 6. PENYIMPANAN LOCALSTORAGE & VALIDASI FORM
+            // ==========================================
+            function loadFromLocalStorage() {
+                try {
+                    const saved = localStorage.getItem(STORAGE_KEY);
+                    if (saved) {
+                        attendanceRecords = JSON.parse(saved);
+                    }
+                } catch (error) {
+                    console.error('Gagal memuat data dari localStorage:', error);
+                    attendanceRecords = [];
+                }
+            }
+
+            function saveToLocalStorage() {
+                try {
+                    localStorage.setItem(STORAGE_KEY, JSON.stringify(attendanceRecords));
+                } catch (error) {
+                    console.error('Gagal menyimpan data ke localStorage:', error);
+                    showToast('Gagal menyimpan data ke penyimpanan browser.', 'error');
+                }
+            }
+
+            // Reset error visual saat pengguna mengetik
+            [employeeIdInput, employeeNameInput, startTimeInput, endTimeInput].forEach(input => {
+                input.addEventListener('input', () => {
+                    input.classList.remove('border-rose-500');
+                    const errEl = document.getElementById(`err-${input.id}`);
+                    if (errEl) errEl.classList.add('hidden');
+                });
+            });
+
+            form.addEventListener('submit', (e) => {
+                e.preventDefault();
+
+                let isValid = true;
+
+                // Validasi No ID Karyawan
+                const empId = employeeIdInput.value.trim();
+                if (!empId) {
+                    employeeIdInput.classList.add('border-rose-500');
+                    document.getElementById('err-employeeId').classList.remove('hidden');
+                    isValid = false;
+                }
+
+                // Validasi Nama Lengkap
+                const empName = employeeNameInput.value.trim();
+                if (!empName) {
+                    employeeNameInput.classList.add('border-rose-500');
+                    document.getElementById('err-employeeName').classList.remove('hidden');
+                    isValid = false;
+                }
+
+                // Validasi Jam Mulai
+                const startVal = startTimeInput.value;
+                if (!startVal) {
+                    startTimeInput.classList.add('border-rose-500');
+                    document.getElementById('err-startTime').classList.remove('hidden');
+                    isValid = false;
+                }
+
+                // Validasi Jam Selesai
+                const endVal = endTimeInput.value;
+                if (!endVal) {
+                    endTimeInput.classList.add('border-rose-500');
+                    document.getElementById('err-endTime').classList.remove('hidden');
+                    isValid = false;
+                }
+
+                // Validasi durasi tidak boleh 0 menit
+                const durationObj = calculateOvertimeDuration(startVal, endVal);
+                if (startVal && endVal && durationObj.totalMinutes === 0) {
+                    endTimeInput.classList.add('border-rose-500');
+                    showToast('Jam selesai tidak boleh sama persis dengan jam mulai.', 'error');
+                    isValid = false;
+                }
+
+                // Validasi Tanda Tangan
+                if (!hasSignature) {
+                    document.getElementById('err-signature').classList.remove('hidden');
+                    canvasWrapper.classList.remove('border-slate-300');
+                    canvasWrapper.classList.add('border-rose-400', 'bg-rose-50/30');
+                    isValid = false;
+                }
+
+                if (!isValid) {
+                    showToast('Harap lengkapi semua kolom dan tanda tangan!', 'error');
+                    return;
+                }
+
+                // Pastikan tanggal terbaru terambil saat submit
+                updateRealTimeDate();
+
+                // Buat objek data absensi baru
+                const newRecord = {
+                    id: Date.now().toString(),
+                    date: currentFormattedDate,
+                    employeeId: empId.toUpperCase(),
+                    employeeName: empName,
+                    startTime: startVal,
+                    endTime: endVal,
+                    duration: durationObj.text,
+                    isOvernight: durationObj.isOvernight,
+                    signatureDataUrl: canvas.toDataURL('image/png'),
+                    submittedAt: new Date().toISOString()
+                };
+
+                // Tambahkan ke urutan paling atas
+                attendanceRecords.unshift(newRecord);
+                saveToLocalStorage();
+                renderTable();
+
+                // Reset form & tanda tangan
+                form.reset();
+                clearSignature();
+                handleTimeChange();
+
+                showToast(`Absensi lembur ${empName} berhasil disimpan!`, 'success');
+            });
+
+            // ==========================================
+            // 7. RENDER TABEL, PENCARIAN, EXPORT CSV & PRINT
+            // ==========================================
+            function escapeHTML(str) {
+                const div = document.createElement('div');
+                div.textContent = str;
+                return div.innerHTML;
+            }
+
+            function renderTable() {
+                const keyword = searchInput.value.trim().toLowerCase();
+
+                const filteredRecords = attendanceRecords.filter(item => {
+                    return item.employeeName.toLowerCase().includes(keyword) ||
+                           item.employeeId.toLowerCase().includes(keyword) ||
+                           item.date.toLowerCase().includes(keyword);
+                });
+
+                totalRecordsBadge.textContent = attendanceRecords.length;
+
+                // Tampilkan atau sembunyikan tombol "Bersihkan Semua"
+                if (attendanceRecords.length > 0) {
+                    clearAllBtn.classList.remove('hidden');
+                    clearAllBtn.classList.add('inline-flex');
+                } else {
+                    clearAllBtn.classList.add('hidden');
+                    clearAllBtn.classList.remove('inline-flex');
+                }
+
+                tableBody.innerHTML = '';
+
+                if (filteredRecords.length === 0) {
+                    emptyState.classList.remove('hidden');
+                    return;
+                }
+
+                emptyState.classList.add('hidden');
+
+                filteredRecords.forEach(record => {
+                    const tr = document.createElement('tr');
+                    tr.className = 'hover:bg-slate-50/80 transition-colors';
+
+                    const overnightTag = record.isOvernight
+                        ? `<span class="inline-block text-[10px] font-medium bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded ml-1">+1 Hari</span>`
+                        : '';
+
+                    tr.innerHTML = `
+                        <td class="py-3 px-3.5 align-middle">
+                            <div class="text-xs font-semibold text-slate-800">${escapeHTML(record.date)}</div>
+                            <span class="inline-block mt-1 px-2 py-0.5 bg-slate-100 text-slate-700 font-mono text-[11px] font-semibold rounded-md border border-slate-200">
+                                ${escapeHTML(record.employeeId)}
+                            </span>
+                        </td>
+                        <td class="py-3 px-3.5 align-middle">
+                            <div class="font-semibold text-slate-900 text-sm">${escapeHTML(record.employeeName)}</div>
+                        </td>
+                        <td class="py-3 px-3.5 align-middle">
+                            <div class="text-xs font-medium text-slate-700 tabular-nums">
+                                ${escapeHTML(record.startTime)} &ndash; ${escapeHTML(record.endTime)} ${overnightTag}
+                            </div>
+                            <div class="inline-flex items-center gap-1 mt-1 text-xs font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md">
+                                <i class="fa-regular fa-clock text-[10px]"></i>
+                                ${escapeHTML(record.duration)}
+                            </div>
+                        </td>
+                        <td class="py-3 px-3.5 align-middle text-center">
+                            <div class="inline-block bg-white border border-slate-200 rounded-lg p-1 shadow-2xs">
+                                <img src="${record.signatureDataUrl}" alt="Tanda tangan ${escapeHTML(record.employeeName)}" class="h-10 w-24 object-contain mx-auto">
+                            </div>
+                        </td>
+                        <td class="py-3 px-3.5 align-middle text-center no-print">
+                            <button type="button" data-id="${record.id}" data-name="${escapeHTML(record.employeeName)}"
+                                title="Hapus data ini"
+                                class="delete-row-btn p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors">
+                                <i class="fa-solid fa-trash-can"></i>
+                            </button>
+                        </td>
+                    `;
+
+                    tableBody.appendChild(tr);
+                });
+
+                // Pasang event listener untuk setiap tombol hapus baris
+                document.querySelectorAll('.delete-row-btn').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const id = btn.getAttribute('data-id');
+                        const name = btn.getAttribute('data-name');
+                        openDeleteModal(
+                            id,
+                            'Hapus Data Lembur',
+                            `Apakah Anda yakin ingin menghapus riwayat lembur milik "${name}"?`
+                        );
+                    });
+                });
+            }
+
+            // Filter Pencarian Real-time
+            searchInput.addEventListener('input', renderTable);
+
+            // Hapus Semua Data
+            clearAllBtn.addEventListener('click', () => {
+                openDeleteModal(
+                    'ALL',
+                    'Hapus Semua Riwayat',
+                    'Apakah Anda yakin ingin menghapus SELURUH data absensi lembur yang tersimpan? Tindakan ini tidak dapat dibatalkan.'
+                );
+            });
+
+            // Export ke CSV
+            exportCsvBtn.addEventListener('click', () => {
+                if (attendanceRecords.length === 0) {
+                    showToast('Belum ada data absensi lembur untuk diekspor.', 'error');
+                    return;
+                }
+
+                // Header CSV
+                const headers = ['No', 'Tanggal Lembur', 'No ID Karyawan', 'Nama Lengkap', 'Jam Mulai', 'Jam Selesai', 'Total Durasi', 'Status Tanda Tangan'];
+                const rows = attendanceRecords.map((item, index) => [
+                    index + 1,
+                    `"${item.date}"`,
+                    `"${item.employeeId}"`,
+                    `"${item.employeeName.replace(/"/g, '""')}"`,
+                    item.startTime,
+                    item.endTime,
+                    `"${item.duration}"`,
+                    'Tervalidasi (Tanda Tangan Digital)'
+                ]);
+
+                const csvContent = [
+                    headers.join(','),
+                    ...rows.map(row => row.join(','))
+                ].join('\n');
+
+                // Tambahkan BOM agar karakter UTF-8 terbaca sempurna di Microsoft Excel
+                const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                const todayISO = new Date().toISOString().slice(0, 10);
+
+                link.setAttribute('href', url);
+                link.setAttribute('download', `Rekap_Absensi_Lembur_${todayISO}.csv`);
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                URL.revokeObjectURL(url);
+
+                showToast('File CSV berhasil diunduh!', 'success');
+            });
+
+            // Cetak Laporan (Print)
+            printReportBtn.addEventListener('click', () => {
+                if (attendanceRecords.length === 0) {
+                    showToast('Belum ada data absensi lembur untuk dicetak.', 'error');
+                    return;
+                }
+                updateRealTimeDate();
+                window.print();
+            });
+
+            // Muat data awal saat halaman dibuka
+            loadFromLocalStorage();
+            renderTable();
+        });
+    </script>
+</body>
+</html>
